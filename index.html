@@ -211,7 +211,8 @@ function qprep(){
   for(const s in roy){const a=roy[s].sort((x,y)=>y.score-x.score);a.forEach((g,i)=>royRank.set(s+'|'+g.manager,i+1));
     belts.push({season:+s,manager:a[0].manager,score:a[0].score,pct:a[0].pct_of_season_avg,margin:a[0].score-a[1].score,second:a[1].manager})}
   belts.sort((a,b)=>b.season-a.season);
-  Q={savg,sw,royRank,belts};
+  Q={savg,sw,royRank,belts,hasCons:T.games.some(g=>g.type==='CONS')};
+  if(!Q.hasCons&&qs.scScope==='cons')qs.scScope='all';
 }
 const mgrSel=(id,val,all)=>`<select id="${id}" aria-label="Manager">${all?`<option value="">${all}</option>`:''}${MGRS.map(m=>`<option value="${esc(m)}"${m===val?' selected':''}>${esc(m)}${NICK[m]?' ('+esc(NICK[m])+')':''}</option>`).join('')}</select>`;
 const sel=(id,label,opts,val)=>`<select id="${id}" aria-label="${label}">${opts.map(([v,t])=>`<option value="${esc(v)}"${String(v)===String(val)?' selected':''}>${esc(t)}</option>`).join('')}</select>`;
@@ -225,18 +226,20 @@ h2h:{label:'Head-to-head',ctl:()=>mgrSel('h2hA',qs.h2hA)+'<span class="vs">vs</s
   const tally=f=>{const r=g.filter(f);return{w:r.filter(x=>x.result==='W').length,l:r.filter(x=>x.result==='L').length,t:r.filter(x=>x.result==='T').length,n:r.length}};
   const all=tally(()=>true),reg=tally(r=>r.type==='H2H'),po=tally(r=>PO.includes(r.type)),cons=tally(r=>r.type==='CONS');
   const lead=all.w>all.l?`${nm(A)} leads ${nm(B)} <b>${rec(all.w,all.l,all.t)}</b>`:all.w<all.l?`${nm(B)} leads ${nm(A)} <b>${rec(all.l,all.w,all.t)}</b>`:`${nm(A)} and ${nm(B)} are dead even at <b>${rec(all.w,all.l,all.t)}</b>`;
+  let sk=0;while(sk<g.length&&g[sk].result===g[0].result)sk++;
+  const streak=g[0].result==='T'?'Tied last':(g[0].result==='W'?esc(NICK[A]?NICK[A].replace(', commissioner',''):A.split(' ')[0]):esc(NICK[B]?NICK[B].replace(', commissioner',''):B.split(' ')[0]))+' W'+sk;
   const pf=g.reduce((s,r)=>s+r.score,0),pa=g.reduce((s,r)=>s+r.opp_score,0);
   const bw=[...g].filter(r=>r.result==='W').sort((x,y)=>y.margin-x.margin)[0],bl=[...g].filter(r=>r.result==='L').sort((x,y)=>x.margin-y.margin)[0];
   const big=(r,who)=>r?`${who}'s biggest win: ${num(Math.abs(r.margin))} points, ${r.season} ${wk(r.week)} (${gtype(r.type)}).`:'';
   return `<p class="lead">${lead} across ${all.n} meeting${all.n>1?'s':''}.</p>`+
-    tiles([[rec(reg.w,reg.l,reg.t),'Regular season'],[po.n?rec(po.w,po.l,po.t):'—','Heyoffs (QF/SF/F/3rd)'],[cons.n?rec(cons.w,cons.l,cons.t):'—','Consolation'],[num(pf)+'–'+num(pa),'Total points']])+
+    tiles([[rec(reg.w,reg.l,reg.t),'Regular season'],[po.n?rec(po.w,po.l,po.t):'—','Heyoffs (QF/SF/F/3rd)'],cons.n?[rec(cons.w,cons.l,cons.t),'Consolation']:[streak,'Current streak'],[num(pf)+'–'+num(pa),'Total points']])+
     `<p class="note">${[big(bw,esc(A)),big(bl,esc(B))].filter(Boolean).join(' ')} Royale weeks are not head-to-head games, so they aren't counted. Two-week rounds count as one game.</p>`+
     tbl([['Season',r=>r.season],['Week',r=>esc(r.week)],['Game',r=>gtype(r.type)],[esc(A),r=>num(r.score),1],[esc(B),r=>num(r.opp_score),1],['Winner',r=>r.result==='T'?'Tie':esc(r.result==='W'?A:B)]],g);
 }},
 po:{label:'Playoff record',ctl:()=>mgrSel('poM',qs.poM,'All managers'),run(){
   const games=T.team_games.filter(r=>PO.includes(r.type));
   const ncons=T.team_games.filter(r=>r.type==='CONS'&&(!qs.poM||r.manager===qs.poM)).length;
-  const foot=`<p class="note">Heyoff games only: quarterfinals, semifinals, finals and 3rd-place games. Consolation games are left out${ncons?` (${ncons} ${qs.poM?'for this manager':'manager-games'})`:''}. Two-week rounds count as one game; first-round byes aren't games.</p>`;
+  const foot=`<p class="note">Heyoff games only: quarterfinals, semifinals, finals and 3rd-place games. Consolation games never count${ncons?` (${ncons} ${qs.poM?'for this manager':'manager-games'})`:''}. Two-week rounds count as one game; first-round byes aren't games.</p>`;
   const row=m=>{const r=games.filter(x=>x.manager===m),w=r.filter(x=>x.result==='W').length,l=r.filter(x=>x.result==='L').length;
     const ss=T.seasons.filter(s=>s.manager===m);
     return{m,w,l,app:ss.filter(s=>s.playoff_seed!=null).length,ch:ss.filter(s=>s.playoff_finish==='Champion').length,fin:ss.filter(s=>['Champion','Runner-up'].includes(s.playoff_finish)).length}};
@@ -252,7 +255,7 @@ po:{label:'Playoff record',ctl:()=>mgrSel('poM',qs.poM,'All managers'),run(){
     tbl([['Season',x=>x.season],['Week',x=>esc(x.week)],['Round',x=>gtype(x.type)],['Opponent',x=>nm(x.opponent)],['Score',x=>num(x.score),1],['Opp',x=>num(x.opp_score),1],['Result',x=>x.result]],g)+foot;
 }},
 sc:{label:'Top-10 scores',ctl:()=>sel('scDir','Highest or lowest',[['high','Highest'],['low','Lowest']],qs.scDir)+sel('scMeas','Measure',[['raw','Raw points'],['pct','% of season average']],qs.scMeas)+
-  sel('scScope','Games',[['all','All games'],['reg','Regular season + Royale'],['po','Heyoffs'],['cons','Consolation']],qs.scScope)+mgrSel('scM',qs.scM,'All managers'),run(){
+  sel('scScope','Games',[['all','All games'],['reg','Regular season + Royale'],['po','Heyoffs'],...(Q.hasCons?[['cons','Consolation']]:[])],qs.scScope)+mgrSel('scM',qs.scM,'All managers'),run(){
   const sc={all:()=>true,reg:r=>r.type==='H2H'||r.type==='ROYALE',po:r=>PO.includes(r.type),cons:r=>r.type==='CONS'}[qs.scScope];
   const k=qs.scMeas==='pct'?'pct':'score',d=qs.scDir==='high'?-1:1;
   const rows=Q.sw.filter(r=>sc(r)&&(!qs.scM||r.manager===qs.scM)&&r[k]!=null).sort((a,b)=>(a[k]-b[k])*d||(b.season-a.season)).slice(0,10);
@@ -319,7 +322,7 @@ function boot(d){
   const seasons=[...new Set(T.seasons.map(s=>s.season))].sort((a,b)=>b-a),mgrs=[...new Set(T.seasons.map(s=>s.manager))].sort();
   $('fSeason').innerHTML='<option value="">All seasons</option>'+seasons.map(s=>`<option>${s}</option>`).join('');
   $('fMgr').innerHTML='<option value="">All managers</option>'+mgrs.map(m=>`<option value="${esc(m)}">${esc(m)}${NICK[m]?' ('+esc(NICK[m])+')':''}</option>`).join('');
-  $('fType').innerHTML='<option value="">All game types</option>'+Object.entries(TYPES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+  $('fType').innerHTML='<option value="">All game types</option>'+Object.entries(TYPES).filter(([k])=>T.games.some(g=>g.type===k)).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
   const champs=T.seasons.filter(s=>s.playoff_finish==='Champion').length;
   $('stats').innerHTML=[[seasons.length,'seasons'],[T.games.length.toLocaleString(),'games'],[mgrs.length,'managers'],[champs,'champions']].map(([n,l])=>`<div><b>${n}</b><span>${l}</span></div>`).join('');
   render();
