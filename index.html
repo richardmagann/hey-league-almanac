@@ -60,16 +60,42 @@ footer{color:var(--mut);font-size:14px;border-top:1px solid var(--line)}
 footer p{margin:.3rem 0;max-width:90ch}
 @media(max-width:760px){.hero .wrap{grid-template-columns:1fr}.stats{text-align:left;grid-template-columns:repeat(2,auto);justify-content:start}}
 @media(max-width:600px){table.grid{font-size:13px}table.grid th,table.grid td{padding:6px 6px}}
+/* Quick answers */
+.qa h2{margin-bottom:2px}
+.tabs.pills{border-bottom:0;margin:12px 0 10px}
+.tabs.pills button{border-radius:999px;border:1px solid var(--line);background:var(--chip)}
+.tabs.pills button[aria-selected=true]{background:var(--turf);color:#fff;border-color:var(--turf)}
+.vs{font:800 20px "Barlow Condensed",sans-serif;color:var(--mut)}
+.qcard{border-top:4px solid var(--ink);padding-top:14px;display:grid;gap:12px}
+.qcard .lead{font-size:19px;margin:0;max-width:80ch}
+.qcard .note{margin:0;max-width:95ch}
+.qcard .team{font:800 clamp(26px,3.6vw,36px)/1.05 "Barlow Condensed",sans-serif;margin:0 0 4px}
+.qcard .scroll{max-height:60vh}
+.nick{color:var(--mut);font-weight:400}
+td.none{color:var(--mut);text-align:center;padding:14px}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.tiles div{background:var(--panel);padding:10px 14px}
+.tiles b{display:block;font:800 26px/1.1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}
+.tiles span{color:var(--mut);font-size:14px}
+table.grid th.n{text-align:right}
+@media(max-width:700px){.tiles{grid-template-columns:repeat(2,1fr)}.tiles b{font-size:22px}}
 </style>
 </head>
 <body>
 
 <header class="band hero"><div class="wrap">
-  <div><h1>Hey League Almanac</h1><p class="sub">Every game, season and playoff week since 2005. Browse, filter and sort the tables, or download them as CSV.</p></div>
+  <div><h1>Hey League Almanac</h1><p class="sub">Every game, season and playoff week since 2005. Look up head-to-heads, playoff records, title counts and season cards, or browse and download the full tables.</p></div>
   <div class="stats" id="stats"><div><b>…</b><span>seasons</span></div></div>
 </div></header>
 
-<section class="band"><div class="wrap">
+<section class="band qa"><div class="wrap">
+  <h2>Quick answers</h2>
+  <div class="tabs pills" role="tablist" id="qtabs"></div>
+  <div class="filters" id="qctl"></div>
+  <div class="qcard" id="qout" aria-live="polite"><p class="note">Loading…</p></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
   <h2>Browse the record book</h2>
   <div class="tabs" role="tablist" id="tabs"></div>
   <div class="filters">
@@ -150,6 +176,144 @@ $('dl').onclick=async()=>{const v=VIEWS[cur],r=filtered();const q=x=>{const s=St
   const csv=[v.cols.join(','),...r.map(o=>v.cols.map(c=>q(o[c])).join(','))].join('\n');
   const u=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));const a=document.createElement('a');a.href=u;a.download='hey_league_'+cur+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)};
 
+// ---------- Quick answers ----------
+const PO=['QF','SF','F','3RD'];
+const nm=m=>esc(m)+(NICK[m]?` <span class="nick">(${esc(NICK[m].replace(', commissioner',''))})</span>`:'');
+const rec=(w,l,t)=>w+'–'+l+(t?'–'+t:'');
+const pct=(w,l,t=0)=>w+l+t?(((w+t/2)/(w+l+t))*100).toFixed(1)+'%':'—';
+const num=v=>v==null?'—':Math.round(v).toLocaleString();
+const wk=w=>String(w).includes('-')?'Wks '+w:'Wk '+w;
+const gtype=t=>TYPES[t]||t;
+function tbl(cols,rows){ // cols: [label, fn(row)->html, numeric?]
+  return '<div class="scroll"><table class="grid"><thead><tr>'+cols.map(c=>`<th class="${c[2]?'n':''}">${c[0]}</th>`).join('')+'</tr></thead><tbody>'+
+    (rows.length?rows.map(r=>'<tr>'+cols.map(c=>`<td class="${c[2]?'n':''}">${c[1](r)}</td>`).join('')+'</tr>').join(''):`<tr><td colspan="${cols.length}" class="none">Nothing found.</td></tr>`)+'</tbody></table></div>';
+}
+const andList=a=>a.length<3?a.join(' and '):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
+const tiles=a=>'<div class="tiles">'+a.map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('')+'</div>';
+let Q={},MGRS=[],SEASONS=[];
+function qprep(){
+  MGRS=[...new Set(T.seasons.map(s=>s.manager))].sort();
+  SEASONS=[...new Set(T.seasons.map(s=>s.season))].sort((a,b)=>b-a);
+  const savg=Object.fromEntries(T.season_averages.map(s=>[s.season,s.avg_team_score]));
+  // Single-week scores: one-week games as they are; two-week rounds split into their counted weeks.
+  const pw=new Map();for(const p of T.playoff_weeks)if(p.counted){const k=p.season+'|'+p.manager;(pw.get(k)||pw.set(k,[]).get(k)).push(p)}
+  const sw=[];
+  for(const g of T.team_games){
+    const base={season:g.season,type:g.type,manager:g.manager,opponent:g.opponent,result:g.result};
+    if(g.weeks===1){sw.push({...base,week:g.week,score:g.score,pct:g.pct_of_season_avg,split:''});continue}
+    const [a,b]=g.week.split('-').map(Number);
+    for(const p of (pw.get(g.season+'|'+g.manager)||[]).filter(p=>p.week>=a&&p.week<=b))
+      sw.push({...base,week:String(p.week),score:p.score,pct:savg[g.season]?Math.round(100*p.score/savg[g.season]):null,split:`week ${p.week-a+1} of 2`});
+  }
+  // Royale ranks and belts, from the Royale games themselves.
+  const roy={};for(const g of T.team_games)if(g.type==='ROYALE')(roy[g.season]=roy[g.season]||[]).push(g);
+  const royRank=new Map(),belts=[];
+  for(const s in roy){const a=roy[s].sort((x,y)=>y.score-x.score);a.forEach((g,i)=>royRank.set(s+'|'+g.manager,i+1));
+    belts.push({season:+s,manager:a[0].manager,score:a[0].score,pct:a[0].pct_of_season_avg,margin:a[0].score-a[1].score,second:a[1].manager})}
+  belts.sort((a,b)=>b.season-a.season);
+  Q={savg,sw,royRank,belts};
+}
+const mgrSel=(id,val,all)=>`<select id="${id}" aria-label="Manager">${all?`<option value="">${all}</option>`:''}${MGRS.map(m=>`<option value="${esc(m)}"${m===val?' selected':''}>${esc(m)}${NICK[m]?' ('+esc(NICK[m])+')':''}</option>`).join('')}</select>`;
+const sel=(id,label,opts,val)=>`<select id="${id}" aria-label="${label}">${opts.map(([v,t])=>`<option value="${esc(v)}"${String(v)===String(val)?' selected':''}>${esc(t)}</option>`).join('')}</select>`;
+const qs={h2hA:'Richard Magann',h2hB:'Andreas Rydholm',poM:'',scDir:'high',scMeas:'raw',scScope:'all',scM:'',chView:'mgr',rbView:'mgr',cardS:'',cardM:'Richard Magann'};
+
+const QA={
+h2h:{label:'Head-to-head',ctl:()=>mgrSel('h2hA',qs.h2hA)+'<span class="vs">vs</span>'+mgrSel('h2hB',qs.h2hB),run(){
+  const A=qs.h2hA,B=qs.h2hB;if(A===B)return '<p class="lead">Pick two different managers.</p>';
+  const g=T.team_games.filter(r=>r.manager===A&&r.opponent===B).sort((x,y)=>y.season-x.season||parseInt(y.week)-parseInt(x.week));
+  if(!g.length)return `<p class="lead">${nm(A)} and ${nm(B)} have never played each other.</p>`;
+  const tally=f=>{const r=g.filter(f);return{w:r.filter(x=>x.result==='W').length,l:r.filter(x=>x.result==='L').length,t:r.filter(x=>x.result==='T').length,n:r.length}};
+  const all=tally(()=>true),reg=tally(r=>r.type==='H2H'),po=tally(r=>PO.includes(r.type)),cons=tally(r=>r.type==='CONS');
+  const lead=all.w>all.l?`${nm(A)} leads ${nm(B)} <b>${rec(all.w,all.l,all.t)}</b>`:all.w<all.l?`${nm(B)} leads ${nm(A)} <b>${rec(all.l,all.w,all.t)}</b>`:`${nm(A)} and ${nm(B)} are dead even at <b>${rec(all.w,all.l,all.t)}</b>`;
+  const pf=g.reduce((s,r)=>s+r.score,0),pa=g.reduce((s,r)=>s+r.opp_score,0);
+  const bw=[...g].filter(r=>r.result==='W').sort((x,y)=>y.margin-x.margin)[0],bl=[...g].filter(r=>r.result==='L').sort((x,y)=>x.margin-y.margin)[0];
+  const big=(r,who)=>r?`${who}'s biggest win: ${num(Math.abs(r.margin))} points, ${r.season} ${wk(r.week)} (${gtype(r.type)}).`:'';
+  return `<p class="lead">${lead} across ${all.n} meeting${all.n>1?'s':''}.</p>`+
+    tiles([[rec(reg.w,reg.l,reg.t),'Regular season'],[po.n?rec(po.w,po.l,po.t):'—','Heyoffs (QF/SF/F/3rd)'],[cons.n?rec(cons.w,cons.l,cons.t):'—','Consolation'],[num(pf)+'–'+num(pa),'Total points']])+
+    `<p class="note">${[big(bw,esc(A)),big(bl,esc(B))].filter(Boolean).join(' ')} Royale weeks are not head-to-head games, so they aren't counted. Two-week rounds count as one game.</p>`+
+    tbl([['Season',r=>r.season],['Week',r=>esc(r.week)],['Game',r=>gtype(r.type)],[esc(A),r=>num(r.score),1],[esc(B),r=>num(r.opp_score),1],['Winner',r=>r.result==='T'?'Tie':esc(r.result==='W'?A:B)]],g);
+}},
+po:{label:'Playoff record',ctl:()=>mgrSel('poM',qs.poM,'All managers'),run(){
+  const games=T.team_games.filter(r=>PO.includes(r.type));
+  const ncons=T.team_games.filter(r=>r.type==='CONS'&&(!qs.poM||r.manager===qs.poM)).length;
+  const foot=`<p class="note">Heyoff games only: quarterfinals, semifinals, finals and 3rd-place games. Consolation games are left out${ncons?` (${ncons} ${qs.poM?'for this manager':'manager-games'})`:''}. Two-week rounds count as one game; first-round byes aren't games.</p>`;
+  const row=m=>{const r=games.filter(x=>x.manager===m),w=r.filter(x=>x.result==='W').length,l=r.filter(x=>x.result==='L').length;
+    const ss=T.seasons.filter(s=>s.manager===m);
+    return{m,w,l,app:ss.filter(s=>s.playoff_seed!=null).length,ch:ss.filter(s=>s.playoff_finish==='Champion').length,fin:ss.filter(s=>['Champion','Runner-up'].includes(s.playoff_finish)).length}};
+  if(!qs.poM){
+    const rows=MGRS.map(row).filter(r=>r.app).sort((a,b)=>b.w-a.w||a.l-b.l||a.m.localeCompare(b.m));
+    return `<p class="lead"><b>${nm(rows[0].m)}</b> has the most Heyoff wins: ${rec(rows[0].w,rows[0].l)}.</p>`+
+      tbl([['Manager',r=>nm(r.m)],['Record',r=>rec(r.w,r.l),1],['Win %',r=>pct(r.w,r.l),1],['Playoff trips',r=>r.app,1],['Finals',r=>r.fin,1],['Titles',r=>r.ch,1]],rows)+foot;
+  }
+  const m=qs.poM,r=row(m),g=games.filter(x=>x.manager===m).sort((x,y)=>y.season-x.season||PO.indexOf(y.type)-PO.indexOf(x.type));
+  const by=t=>{const x=g.filter(y=>y.type===t);return x.length?rec(x.filter(y=>y.result==='W').length,x.filter(y=>y.result==='L').length):'—'};
+  return `<p class="lead">${nm(m)} is <b>${rec(r.w,r.l)}</b> in the Heyoffs${r.w+r.l?` (${pct(r.w,r.l)})`:''}, with ${r.app} playoff trip${r.app===1?'':'s'} and ${r.ch} title${r.ch===1?'':'s'}.</p>`+
+    tiles([[by('QF'),'Quarterfinals'],[by('SF'),'Semifinals'],[by('F'),'Finals'],[by('3RD'),'3rd-place games']])+
+    tbl([['Season',x=>x.season],['Week',x=>esc(x.week)],['Round',x=>gtype(x.type)],['Opponent',x=>nm(x.opponent)],['Score',x=>num(x.score),1],['Opp',x=>num(x.opp_score),1],['Result',x=>x.result]],g)+foot;
+}},
+sc:{label:'Top-10 scores',ctl:()=>sel('scDir','Highest or lowest',[['high','Highest'],['low','Lowest']],qs.scDir)+sel('scMeas','Measure',[['raw','Raw points'],['pct','% of season average']],qs.scMeas)+
+  sel('scScope','Games',[['all','All games'],['reg','Regular season + Royale'],['po','Heyoffs'],['cons','Consolation']],qs.scScope)+mgrSel('scM',qs.scM,'All managers'),run(){
+  const sc={all:()=>true,reg:r=>r.type==='H2H'||r.type==='ROYALE',po:r=>PO.includes(r.type),cons:r=>r.type==='CONS'}[qs.scScope];
+  const k=qs.scMeas==='pct'?'pct':'score',d=qs.scDir==='high'?-1:1;
+  const rows=Q.sw.filter(r=>sc(r)&&(!qs.scM||r.manager===qs.scM)&&r[k]!=null).sort((a,b)=>(a[k]-b[k])*d||(b.season-a.season)).slice(0,10);
+  if(!rows.length)return '<p class="lead">No scores match.</p>';
+  const t=rows[0];
+  return `<p class="lead">The ${qs.scDir==='high'?'highest':'lowest'} single-week score${qs.scM?' by '+nm(qs.scM):''} is <b>${k==='pct'?t.pct+'% of the season average':num(t.score)+' points'}</b>: ${nm(t.manager)}, ${t.season} ${wk(t.week)} (${gtype(t.type)}).</p>`+
+    tbl([['#',(r,i)=>rows.indexOf(r)+1,1],['Manager',r=>nm(r.manager)],['Score',r=>r.score.toFixed(2),1],['% of avg',r=>r.pct==null?'—':r.pct+'%',1],['Season',r=>r.season],['Week',r=>esc(r.week)+(r.split?` <span class="nick">(${r.split})</span>`:'')],['Game',r=>gtype(r.type)],['Opponent',r=>r.type==='ROYALE'?'Royale field':nm(r.opponent)],['Result',r=>r.result+(r.split?'*':'')]],rows)+
+    `<p class="note">Single NFL weeks only: two-week playoff rounds are split into their two counted weeks${rows.some(r=>r.split)?', and * marks the result of the whole two-week round':''}. % of avg compares a score with that season's average weekly team score (regular season and Royale), which evens out the drop in scoring after kickers and defenses went in 2023. 2026 is in progress.</p>`;
+}},
+ch:{label:'Championships',ctl:()=>sel('chView','View',[['mgr','By manager'],['yr','Season by season']],qs.chView),run(){
+  const fin=T.games.filter(g=>g.type==='F').sort((a,b)=>b.season-a.season);
+  const team=(y,m)=>(T.seasons.find(s=>s.season===y&&s.manager===m)||{}).team||'';
+  const prog=T.seasons.some(s=>s.playoff_finish==='In progress')?' The 2026 title is still to be decided.':'';
+  if(qs.chView==='yr')return `<p class="lead">${fin.length} titles decided since 2005; the latest went to ${nm(fin[0].winner)} in ${fin[0].season}.${prog}</p>`+
+    tbl([['Season',g=>g.season],['Champion',g=>nm(g.winner)],['Team',g=>esc(team(g.season,g.winner))],['Final',g=>{const w=g.winner===g.away;return num(w?g.away_score:g.home_score)+'–'+num(w?g.home_score:g.away_score)},1],['Runner-up',g=>nm(g.winner===g.away?g.home:g.away)],['Weeks',g=>esc(g.week)]],fin);
+  const by=MGRS.map(m=>({m,yrs:fin.filter(g=>g.winner===m).map(g=>g.season),ru:fin.filter(g=>(g.away===m||g.home===m)&&g.winner!==m).length})).filter(r=>r.yrs.length||r.ru).sort((a,b)=>b.yrs.length-a.yrs.length||b.ru-a.ru||a.m.localeCompare(b.m));
+  const top=by.filter(r=>r.yrs.length===by[0].yrs.length);
+  return `<p class="lead">${andList(top.map(r=>nm(r.m)))} ${top.length>1?'share':'has'} the most titles, with <b>${by[0].yrs.length}</b>${top.length>1?' each':''}.${prog}</p>`+
+    tbl([['Manager',r=>nm(r.m)],['Titles',r=>r.yrs.length,1],['Runner-up',r=>r.ru,1],['Finals',r=>r.yrs.length+r.ru,1],['Title years',r=>r.yrs.slice().sort().join(', ')||'—']],by);
+}},
+rb:{label:'Royale belts',ctl:()=>sel('rbView','View',[['mgr','By manager'],['yr','Season by season']],qs.rbView),run(){
+  const B=Q.belts,foot='<p class="note">The belt goes to the top score in the Week 12 Royale (since 2013; none in 2017). Royale W–L: top 6 scores take a W, bottom 6 an L.</p>';
+  if(qs.rbView==='yr')return `<p class="lead">${B.length} Royale belts awarded; the latest went to ${nm(B[0].manager)} in ${B[0].season} with ${num(B[0].score)}.</p>`+
+    tbl([['Season',r=>r.season],['Belt',r=>nm(r.manager)],['Score',r=>r.score.toFixed(2),1],['% of avg',r=>r.pct+'%',1],['Won by',r=>r.margin.toFixed(2),1],['Runner-up',r=>nm(r.second)]],B)+foot;
+  const rows=MGRS.map(m=>{const g=T.team_games.filter(r=>r.type==='ROYALE'&&r.manager===m);return{m,yrs:B.filter(b=>b.manager===m).map(b=>b.season).sort(),w:g.filter(r=>r.result==='W').length,l:g.filter(r=>r.result==='L').length,n:g.length,best:g.length?Math.max(...g.map(r=>r.score)):null}})
+    .filter(r=>r.n).sort((a,b)=>b.yrs.length-a.yrs.length||b.w-a.w||a.m.localeCompare(b.m));
+  const top=rows.filter(r=>r.yrs.length===rows[0].yrs.length);
+  return `<p class="lead">${andList(top.map(r=>nm(r.m)))} ${top.length>1?'share':'has'} the most Royale belts, with <b>${rows[0].yrs.length}</b>${top.length>1?' each':''}.</p>`+
+    tbl([['Manager',r=>nm(r.m)],['Belts',r=>r.yrs.length,1],['Belt years',r=>r.yrs.join(', ')||'—'],['Royale W–L',r=>rec(r.w,r.l),1],['Royales',r=>r.n,1],['Best Royale',r=>num(r.best),1]],rows)+foot;
+}},
+card:{label:'Season card',ctl:()=>{const s=qs.cardS||SEASONS[0],ms=T.seasons.filter(x=>x.season==s).map(x=>x.manager).sort();if(!ms.includes(qs.cardM))qs.cardM=ms[0];
+  return sel('cardS','Season',SEASONS.map(y=>[y,y]),s)+sel('cardM','Manager',ms.map(m=>[m,m+(NICK[m]?' ('+NICK[m]+')':'')]),qs.cardM)},run(){
+  const y=+(qs.cardS||SEASONS[0]),m=qs.cardM,s=T.seasons.find(x=>x.season===y&&x.manager===m);if(!s)return '';
+  const g=T.team_games.filter(r=>r.season===y&&r.manager===m).sort((a,b)=>parseInt(a.week)-parseInt(b.week));
+  const field=T.seasons.filter(x=>x.season===y),n=field.length;
+  const pfRank=1+field.filter(x=>x.points_for>s.points_for).length;
+  const reg=g.filter(r=>r.type==='H2H'||r.type==='ROYALE'),pa=g.filter(r=>r.type==='H2H').reduce((t,r)=>t+r.opp_score,0);
+  const rr=Q.royRank.get(y+'|'+m),roy=g.find(r=>r.type==='ROYALE');
+  const sw=Q.sw.filter(r=>r.season===y&&r.manager===m),hi=sw.reduce((a,b)=>!a||b.score>a.score?b:a,null),lo=sw.reduce((a,b)=>!a||b.score<a.score?b:a,null);
+  const avgPct=reg.length&&Q.savg[y]?Math.round(100*reg.reduce((t,r)=>t+r.score,0)/reg.length/Q.savg[y]):null;
+  const ord=k=>k+(['th','st','nd','rd'][(k%100-20)%10]||['th','st','nd','rd'][k%100]||'th');
+  return `<div class="cardhead"><div><p class="team">${esc(s.team)||'—'}</p><p class="lead" style="margin:0">${nm(m)} · ${y} · <b>${esc(s.playoff_finish)}</b>${s.playoff_seed!=null?` from the ${ord(s.playoff_seed)} seed`:''}</p></div></div>`+
+    tiles([[rec(s.total_w,s.total_l),'Total record'],[rec(s.h2h_w,s.h2h_l,s.h2h_t),'Head-to-head'],[ord(s.reg_season_rank)+' of '+n,'Regular-season finish'],[num(s.points_for),`Points for (${ord(pfRank)})`],[num(pa),'Points against (H2H)'],
+      [rr?ord(rr)+(rr===1?' 🏆':''):'—',roy?`Royale (${num(roy.score)})`:'Royale'],[avgPct!=null?avgPct+'%':'—','Avg score vs league'],[hi?num(hi.score)+' / '+num(lo.score):'—','Best / worst week']])+
+    tbl([['Week',r=>esc(r.week)],['Game',r=>gtype(r.type)],['Opponent',r=>r.type==='ROYALE'?'Royale field':nm(r.opponent)],['Score',r=>num(r.score),1],['Opp',r=>r.opp_score==null?'—':num(r.opp_score),1],['Result',r=>r.result||'—'],['% of avg',r=>r.pct_of_season_avg==null?'—':r.pct_of_season_avg+'%',1]],g)+
+    `<p class="note">Records and points for come from the season table; points against and the game log from the games. "Avg score vs league" is the regular-season and Royale average as a % of the league's.${y===SEASONS[0]&&s.playoff_finish==='In progress'?' This season is still in progress.':''}</p>`;
+}}};
+let qcur='h2h';
+function qrender(){
+  document.querySelectorAll('#qtabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.k===qcur));
+  $('qctl').innerHTML=QA[qcur].ctl();
+  $('qout').innerHTML=QA[qcur].run();
+}
+function initQA(){
+  qprep();
+  $('qtabs').innerHTML=Object.entries(QA).map(([k,v])=>`<button type="button" role="tab" data-k="${k}">${v.label}</button>`).join('');
+  $('qtabs').onclick=e=>{const b=e.target.closest('button');if(b){qcur=b.dataset.k;qrender()}};
+  $('qctl').addEventListener('change',e=>{if(e.target.id in qs){qs[e.target.id]=e.target.value;qrender()}});
+  qrender();
+}
+
 function boot(d){
   build(d);
   const seasons=[...new Set(T.seasons.map(s=>s.season))].sort((a,b)=>b-a),mgrs=[...new Set(T.seasons.map(s=>s.manager))].sort();
@@ -159,6 +323,7 @@ function boot(d){
   const champs=T.seasons.filter(s=>s.playoff_finish==='Champion').length;
   $('stats').innerHTML=[[seasons.length,'seasons'],[T.games.length.toLocaleString(),'games'],[mgrs.length,'managers'],[champs,'champions']].map(([n,l])=>`<div><b>${n}</b><span>${l}</span></div>`).join('');
   render();
+  initQA();
 }
 fetch('data.json').then(r=>r.json()).then(boot).catch(e=>{$('count').textContent='Could not load the data: '+e.message});
 }
