@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Hey League Almanac</title>
+<meta name="description" content="A searchable record book for a fantasy football league, covering every game, season and playoff week since 2005. Browse, filter and sort the tables and download them as CSV. Looks like a printed sports almanac with a green field band and ruled tables.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday: a league's own record book, shared among friends
+   IDEA the printed sports almanac: green field band, ruled stat tables, a press-box question desk
+   PICTURE the Ask desk itself, large, with the answer drawn as a ruled card
+   COLOUR white paper, near-black ink, turf green #146b3a, gold #e2a500 accent
+   TYPE Barlow Condensed 800 display + Barlow text
+   LAYOUT laptop: title and record counts across a green band, Ask desk under it full width, then browse tables; phone: stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1411);--ink:light-dark(#121614,#eef2ef);--mut:light-dark(#56605a,#9aa79f);--line:light-dark(#d9dfdb,#2a332e);--turf:light-dark(#146b3a,#1d8a4c);--turf-ink:#ffffff;--gold:light-dark(#e2a500,#f0b929);--panel:light-dark(#f4f7f5,#161d19);--chip:light-dark(#e8f1eb,#1c2a22)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(24px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--turf);color:var(--turf-ink);margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 2.4rem);position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 2px),rgba(255,255,255,.13) calc(10% - 2px) 10%);pointer-events:none}
+.hero .wrap{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:end}
+h1{font:800 clamp(40px,7vw,72px)/1 "Barlow Condensed",sans-serif;letter-spacing:-.01em;margin:0}
+.sub{font-size:17px;opacity:.92;margin:.5rem 0 0;max-width:46ch}
+.stats{display:grid;grid-template-columns:repeat(4,auto);gap:4px 28px;text-align:right}
+.stats b{display:block;font:800 clamp(28px,4vw,44px)/1 "Barlow Condensed",sans-serif;color:var(--gold)}
+.stats span{font-size:14px;opacity:.9}
+h2{font:800 clamp(28px,4vw,40px)/1.05 "Barlow Condensed",sans-serif;margin:0 0 6px}
+.desk{display:grid;gap:14px}
+button{font:600 16px Barlow,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--ink)}
+button.go{background:var(--turf);color:#fff;border-color:var(--turf);font-size:18px;padding:0 26px}
+button:disabled{opacity:.55;cursor:wait}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{background:var(--chip);border-color:transparent;font-weight:500;font-size:15px;min-height:38px;border-radius:999px}
+.answer{border-top:4px solid var(--ink);padding-top:14px;min-height:60px}
+.answer .q{font:800 22px/1.15 "Barlow Condensed",sans-serif;margin:0 0 8px}
+.answer .a{font-size:17px;max-width:80ch}
+.answer .a table{border-collapse:collapse;margin:10px 0;font-size:15px}
+.answer .a th,.answer .a td{border-bottom:1px solid var(--line);padding:5px 10px;text-align:left}
+.answer .a th{border-bottom:2px solid var(--ink)}
+.answer .meta{color:var(--mut);font-size:14px;margin-top:8px}
+.note{color:var(--mut);font-size:14px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:2px solid var(--ink);margin:14px 0 12px}
+.tabs button{border-radius:8px 8px 0 0;border-bottom:none;background:transparent}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.filters select,.filters input{font:inherit;font-size:16px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.filters input{flex:1 1 200px}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+table.grid{border-collapse:collapse;width:100%;font-size:15px}
+table.grid th{position:sticky;top:0;background:var(--panel);text-align:left;padding:8px 10px;border-bottom:2px solid var(--ink);cursor:pointer;white-space:nowrap;font-weight:600}
+table.grid td{padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+table.grid td.n{text-align:right;font-variant-numeric:tabular-nums}
+table.grid tr.w td:first-child{box-shadow:inset 3px 0 var(--turf)}
+.count{color:var(--mut);font-size:14px;margin:8px 0}
+footer{color:var(--mut);font-size:14px;border-top:1px solid var(--line)}
+footer p{margin:.3rem 0;max-width:90ch}
+@media(max-width:760px){.hero .wrap{grid-template-columns:1fr}.stats{text-align:left;grid-template-columns:repeat(2,auto);justify-content:start}}
+@media(max-width:600px){table.grid{font-size:13px}table.grid th,table.grid td{padding:6px 6px}}
+</style>
+</head>
+<body>
+
+<header class="band hero"><div class="wrap">
+  <div><h1>Hey League Almanac</h1><p class="sub">Every game, season and playoff week since 2005. Browse, filter and sort the tables, or download them as CSV.</p></div>
+  <div class="stats" id="stats"><div><b>…</b><span>seasons</span></div></div>
+</div></header>
+
+<section class="band"><div class="wrap">
+  <h2>Browse the record book</h2>
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div class="filters">
+    <select id="fSeason" aria-label="Season"></select>
+    <select id="fMgr" aria-label="Manager"></select>
+    <select id="fType" aria-label="Game type"></select>
+    <input id="fText" type="search" placeholder="Filter rows…" aria-label="Filter">
+    <button id="dl" type="button">Download CSV</button>
+  </div>
+  <div class="count" id="count"></div>
+  <div class="scroll" style="max-height:70vh"><table class="grid" id="grid"></table></div>
+  <div style="margin-top:10px"><button id="more" type="button" hidden>Show more</button></div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+  <p><b>How to read it.</b> Scores are by manager, not team name. 2005–07 were on Yahoo, 2008 on ESPN. The Royale (Week 12 since 2013, none in 2017) gives the top 6 scores a W and bottom 6 an L; it counts in the total record but not head-to-head. The league never plays the NFL's last regular-season week, so 2013–16 and 2018–20 finals and 3rd-place games were Week 16 only. Kickers and defenses were dropped in 2023, so raw scores since then run lower; "% of avg" compares a score to that season's average team score.</p>
+  <p>Data checked against ESPN, Yahoo and the commissioner's History sheet. 2026 is in progress.</p>
+</div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const NICK={"John Mulholland":"Juan / Mully","Andreas Rydholm":"Dre","Daniel Dickensheet":"Dan","Michael Dorff":"Dorff","Richard Magann":"Rich, commissioner"};
+const TYPES={H2H:"Regular season",ROYALE:"Royale",QF:"Quarterfinal",SF:"Semifinal",F:"Final","3RD":"3rd place",CONS:"Consolation"};
+let T={},cur='team_games',shown=200,sortK=null,sortD=1;
+
+const r1=x=>Math.round(x*10)/10;
+function build(d){
+  const games=d.games.map(g=>({season:g[0],week:String(g[1]),type:g[2],away:g[3],away_score:g[4],home:g[5],home_score:g[6],winner:g[7]}));
+  const avg={};
+  for(const g of games)if(g.type==='H2H'||g.type==='ROYALE'){const a=avg[g.season]||(avg[g.season]={s:0,n:0});for(const v of[g.away_score,g.home_score])if(typeof v==='number'){a.s+=v;a.n++}}
+  const savg={};for(const k in avg)savg[k]=avg[k].s/avg[k].n;
+  const rw=new Map(),byS={};
+  for(const g of games)if(g.type==='ROYALE')for(const [m,v] of [[g.away,g.away_score],[g.home,g.home_score]])(byS[g.season]=byS[g.season]||[]).push([m,v]);
+  for(const k in byS){const a=byS[k].sort((x,y)=>y[1]-x[1]);a.forEach(([m],i)=>rw.set(k+'|'+m,i<a.length/2?'W':'L'))}
+  const tg=[];
+  for(const g of games){const nw=g.week.includes('-')?2:1;
+    for(const [m,s,o,os] of [[g.away,g.away_score,g.home,g.home_score],[g.home,g.home_score,g.away,g.away_score]]){
+      if(!m)continue;
+      const res=g.type==='ROYALE'?(rw.get(g.season+'|'+m)||''):(g.winner===m?'W':(g.winner?'L':'T'));
+      tg.push({season:g.season,week:g.week,type:g.type,manager:m,opponent:g.type==='ROYALE'?'(Royale field)':o,score:s,opp_score:g.type==='ROYALE'?null:os,result:res,margin:g.type==='ROYALE'||os==null?null:r1(s-os),weeks:nw,per_week:r1(s/nw),pct_of_season_avg:savg[g.season]?Math.round(100*s/nw/savg[g.season]):null,is_playoff:['QF','SF','F','3RD'].includes(g.type)});
+    }}
+  const seasons=d.seasons.map(s=>({season:s.season,manager:s.manager,team:s.team||'',total_w:s.total_w,total_l:s.total_l,h2h_w:s.h2h_w,h2h_l:s.h2h_l,h2h_t:s.h2h_t||0,royale_rank:s.royale_rank||null,royale_score:s.royale_score??null,points_for:s.points_for,reg_season_rank:s.reg_season_rank,playoff_seed:s.playoff_seed===''||s.playoff_seed==null?null:+s.playoff_seed,playoff_finish:s.playoff_finish}));
+  const pw=d.playoff_weeks.map(p=>({season:p[0],week:+p[1],bracket:p[2],manager:p[3],score:p[4],counted:p[5],pct_of_season_avg:savg[p[0]]?Math.round(100*p[4]/savg[p[0]]):null}));
+  const sa=Object.keys(savg).map(k=>({season:+k,avg_team_score:r1(savg[k])}));
+  T={team_games:tg,games,seasons,playoff_weeks:pw,season_averages:sa};
+}
+
+// ---------- Browse ----------
+const VIEWS={team_games:{label:'Games by manager',cols:['season','week','type','manager','opponent','score','opp_score','result','margin','pct_of_season_avg']},
+seasons:{label:'Seasons',cols:['season','manager','team','total_w','total_l','h2h_w','h2h_l','points_for','reg_season_rank','playoff_seed','playoff_finish','royale_rank']},
+playoff_weeks:{label:'Playoff weeks',cols:['season','week','bracket','manager','score','counted','pct_of_season_avg']},
+season_averages:{label:'Season averages',cols:['season','avg_team_score']}};
+const HEAD={pct_of_season_avg:'% of avg',opp_score:'opp',reg_season_rank:'rank',playoff_seed:'seed',playoff_finish:'finish',royale_rank:'royale',points_for:'PF',total_w:'W',total_l:'L',h2h_w:'H2H W',h2h_l:'H2H L',avg_team_score:'avg score'};
+$('tabs').innerHTML=Object.entries(VIEWS).map(([k,v])=>`<button type="button" role="tab" data-k="${k}">${v.label}</button>`).join('');
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(b){cur=b.dataset.k;sortK=null;shown=200;render()}};
+['fSeason','fMgr','fType','fText'].forEach(id=>$(id).addEventListener('input',()=>{shown=200;render()}));
+$('more').onclick=()=>{shown+=300;render()};
+$('grid').addEventListener('click',e=>{const th=e.target.closest('th');if(!th)return;const k=th.dataset.k;if(sortK===k)sortD=-sortD;else{sortK=k;sortD=1}render()});
+function filtered(){
+  const v=VIEWS[cur],s=$('fSeason').value,m=$('fMgr').value,ty=$('fType').value,tx=$('fText').value.trim().toLowerCase();
+  let r=T[cur].filter(o=>(!s||String(o.season)===s)&&(!m||o.manager===m||o.opponent===m)&&(!ty||!('type' in o)||o.type===ty)&&(!tx||v.cols.some(c=>String(o[c]??'').toLowerCase().includes(tx))));
+  if(sortK)r=[...r].sort((a,b)=>{const x=a[sortK],y=b[sortK];if(x==y)return 0;if(x==null||x==='')return 1;if(y==null||y==='')return -1;return(x>y?1:-1)*sortD});
+  return r;
+}
+const fmt=(k,v)=>v==null||v===''?'':typeof v==='number'&&/score|^score|points_for|margin/.test(k)?Math.round(v):k==='pct_of_season_avg'?v+'%':k==='counted'?(v?'yes':'no'):k==='type'?(TYPES[v]||v):v;
+function render(){
+  document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.k===cur));
+  $('fType').hidden=cur!=='team_games';$('fMgr').hidden=cur==='season_averages';
+  const v=VIEWS[cur],r=filtered();
+  $('count').textContent=r.length.toLocaleString()+' rows'+(r.length>shown?', showing '+shown:'')+'. Click a column to sort. Scores rounded; download for decimals.';
+  $('grid').innerHTML='<thead><tr>'+v.cols.map(c=>`<th data-k="${c}">${esc(HEAD[c]||c.replace(/_/g,' '))}${sortK===c?(sortD>0?' ▲':' ▼'):''}</th>`).join('')+'</tr></thead><tbody>'+
+    r.slice(0,shown).map(o=>`<tr class="${o.result==='W'||o.playoff_finish==='Champion'?'w':''}">`+v.cols.map(c=>`<td class="${typeof o[c]==='number'?'n':''}">${esc(fmt(c,o[c]))}</td>`).join('')+'</tr>').join('')+'</tbody>';
+  $('more').hidden=r.length<=shown;
+}
+$('dl').onclick=async()=>{const v=VIEWS[cur],r=filtered();const q=x=>{const s=String(x??'');return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+  const csv=[v.cols.join(','),...r.map(o=>v.cols.map(c=>q(o[c])).join(','))].join('\n');
+  const u=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));const a=document.createElement('a');a.href=u;a.download='hey_league_'+cur+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)};
+
+function boot(d){
+  build(d);
+  const seasons=[...new Set(T.seasons.map(s=>s.season))].sort((a,b)=>b-a),mgrs=[...new Set(T.seasons.map(s=>s.manager))].sort();
+  $('fSeason').innerHTML='<option value="">All seasons</option>'+seasons.map(s=>`<option>${s}</option>`).join('');
+  $('fMgr').innerHTML='<option value="">All managers</option>'+mgrs.map(m=>`<option value="${esc(m)}">${esc(m)}${NICK[m]?' ('+esc(NICK[m])+')':''}</option>`).join('');
+  $('fType').innerHTML='<option value="">All game types</option>'+Object.entries(TYPES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+  const champs=T.seasons.filter(s=>s.playoff_finish==='Champion').length;
+  $('stats').innerHTML=[[seasons.length,'seasons'],[T.games.length.toLocaleString(),'games'],[mgrs.length,'managers'],[champs,'champions']].map(([n,l])=>`<div><b>${n}</b><span>${l}</span></div>`).join('');
+  render();
+}
+fetch('data.json').then(r=>r.json()).then(boot).catch(e=>{$('count').textContent='Could not load the data: '+e.message});
+}
+</script>
+
+</body></html>
